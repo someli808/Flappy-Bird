@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Press Start 2P', sans-serif;
+            overflow: hidden;
+        }
+        
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.5),
+                        0 0 100px rgba(112, 197, 206, 0.3);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        canvas {
+            display: block;
+            background: #70c5ce;
+        }
+        
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.3);
+            color: white;
+            text-align: center;
+        }
+        
+        .title {
+            font-size: 36px;
+            color: #f4df42;
+            text-shadow: 3px 3px 0 #e3c836,
+                         -1px -1px 0 #8b5a2b,
+                         4px 4px 0 rgba(0,0,0,0.3);
+            margin-bottom: 30px;
+            animation: bounce 1s ease-in-out infinite;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        .subtitle {
+            font-size: 14px;
+            color: #fff;
+            text-shadow: 2px 2px 0 rgba(0,0,0,0.5);
+            animation: blink 1s ease-in-out infinite;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .score-display {
+            font-size: 20px;
+            margin: 15px 0;
+            text-shadow: 2px 2px 0 rgba(0,0,0,0.5);
+        }
+        
+        .best-score {
+            font-size: 14px;
+            color: #f4df42;
+            margin-bottom: 30px;
+        }
+        
+        #gameOverScreen {
+            display: none;
+        }
+        
+        #gameOverScreen.active {
+            display: flex;
+        }
+        
+        #startScreen.hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="320" height="480"></canvas>
+        
+        <div id="startScreen">
+            <div class="title">FLAPPY<br>BIRD</div>
+            <div class="subtitle">点击或按空格开始</div>
+        </div>
+        
+        <div id="gameOverScreen">
+            <div class="title">GAME OVER</div>
+            <div class="score-display">得分: <span id="finalScore">0</span></div>
+            <div class="best-score">最高分: <span id="bestScore">0</span></div>
+            <div class="subtitle">点击或按空格重试</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreEl = document.getElementById('finalScore');
+        const bestScoreEl = document.getElementById('bestScore');
+
+        const GRAVITY = 0.15;
+        const FLAP = -3.5;
+        const MAX_FALL = 6;
+        const PIPE_WIDTH = 52;
+        const PIPE_GAP = 130;
+        const PIPE_SPEED = 2;
+        const PIPE_INTERVAL = 90;
+        const GROUND_HEIGHT = 112;
+
+        let gameState = 'start';
+        let score = 0;
+        let bestScore = parseInt(localStorage.getItem('flappyBestScore')) || 0;
+        let frames = 0;
+
+        const bird = {
+            x: 50,
+            y: 200,
+            width: 34,
+            height: 24,
+            velocity: 0,
+            rotation: 0,
+            wingPosition: 0,
+            
+            reset() {
+                this.x = 50;
+                this.y = 200;
+                this.velocity = 0;
+                this.rotation = 0;
+            },
+            
+            flap() {
+                this.velocity = FLAP;
+            },
+            
+            update() {
+                this.velocity += GRAVITY;
+                if (this.velocity > MAX_FALL) this.velocity = MAX_FALL;
+                this.y += this.velocity;
+                
+                if (this.velocity < 2) {
+                    this.rotation = -25 * Math.PI / 180;
+                } else if (this.velocity > 2) {
+                    this.rotation = Math.min(90 * Math.PI / 180, (this.velocity - 2) * 10 * Math.PI / 180);
+                }
+            },
+            
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                ctx.rotate(this.rotation);
+                
+                ctx.fillStyle = '#f4df42';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 17, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#e3c836';
+                ctx.beginPath();
+                ctx.ellipse(5, 2, 12, 8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(8, -4, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(10, -4, 2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#8b4513';
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(22, 2);
+                ctx.lineTo(12, 4);
+                ctx.closePath();
+                ctx.fill();
+                
+                const wingY = Math.sin(frames * 0.3) * 3;
+                ctx.fillStyle = '#e3c836';
+                ctx.beginPath();
+                ctx.ellipse(-5, wingY, 8, 5, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.restore();
+            }
+        };
+
+        const pipes = {
+            items: [],
+            
+            reset() {
+                this.items = [];
+            },
+            
+            add() {
+                const minY = 60 + PIPE_GAP / 2;
+                const maxY = canvas.height - GROUND_HEIGHT - 60 - PIPE_GAP / 2;
+                const y = Math.floor(Math.random() * (maxY - minY + 1)) + minY;
+                
+                this.items.push({
+                    x: canvas.width,
+                    y: y,
+                    passed: false
+                });
+            },
+            
+            update() {
+                if (frames % PIPE_INTERVAL === 0) {
+                    this.add();
+                }
+                
+                for (let i = this.items.length - 1; i >= 0; i--) {
+                    const pipe = this.items[i];
+                    pipe.x -= PIPE_SPEED;
+                    
+                    if (pipe.x + PIPE_WIDTH < 0) {
+                        this.items.splice(i, 1);
+                    }
+                    
+                    if (!pipe.passed && pipe.x + PIPE_WIDTH < bird.x) {
+                        pipe.passed = true;
+                        score++;
+                    }
+                }
+            },
+            
+            draw() {
+                for (const pipe of this.items) {
+                    const gapTop = pipe.y - PIPE_GAP / 2;
+                    const gapBottom = pipe.y + PIPE_GAP / 2;
+                    this.drawPipe(pipe.x, 0, gapTop, true);
+                    this.drawPipe(pipe.x, gapBottom, canvas.height - GROUND_HEIGHT - gapBottom, true);
+                }
+            },
+            
+            drawPipe(x, y, height, drawCap) {
+                const gradient = ctx.createLinearGradient(x, y, x + PIPE_WIDTH, y);
+                gradient.addColorStop(0, '#73bf2e');
+                gradient.addColorStop(0.5, '#8cd43e');
+                gradient.addColorStop(1, '#73bf2e');
+                
+                ctx.fillStyle = gradient;
+                ctx.fillRect(x, y, PIPE_WIDTH, height);
+                
+                ctx.fillStyle = '#558c22';
+                ctx.fillRect(x + 2, y, 4, height - 2);
+                ctx.fillRect(x + PIPE_WIDTH - 6, y, 4, height - 2);
+                ctx.fillRect(x, y + height - 4, PIPE_WIDTH, 4);
+                
+                if (drawCap && height > 0) {
+                    const capHeight = 26;
+                    const capOverhang = 4;
+                    
+                    ctx.fillStyle = '#73bf2e';
+                    ctx.fillRect(x - capOverhang, y - capHeight + 4, PIPE_WIDTH + capOverhang * 2, capHeight);
+                    
+                    ctx.fillStyle = '#8cd43e';
+                    ctx.fillRect(x - capOverhang + 2, y - capHeight + 6, PIPE_WIDTH + capOverhang * 2 - 4, capHeight - 8);
+                    
+                    ctx.fillStyle = '#558c22';
+                    ctx.fillRect(x - capOverhang, y - capHeight + 4, PIPE_WIDTH + capOverhang * 2, 4);
+                    ctx.fillRect(x - capOverhang, y - capHeight + 4, 4, capHeight);
+                    ctx.fillRect(x + PIPE_WIDTH + capOverhang - 4, y - capHeight + 4, 4, capHeight);
+                }
+            },
+            
+            checkCollision() {
+                for (const pipe of this.items) {
+                    const birdLeft = bird.x;
+                    const birdRight = bird.x + bird.width;
+                    const birdTop = bird.y;
+                    const birdBottom = bird.y + bird.height;
+                    
+                    const pipeLeft = pipe.x;
+                    const pipeRight = pipe.x + PIPE_WIDTH;
+                    const gapTop = pipe.y - PIPE_GAP / 2;
+                    const gapBottom = pipe.y + PIPE_GAP / 2;
+                    
+                    if (birdRight > pipeLeft && birdLeft < pipeRight) {
+                        if (birdTop < gapTop || birdBottom > gapBottom) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        };
+
+        const ground = {
+            x: 0,
+            
+            update() {
+                this.x -= PIPE_SPEED;
+                if (this.x <= -canvas.width) {
+                    this.x = 0;
+                }
+            },
+            
+            draw() {
+                ctx.fillStyle = '#ded895';
+                ctx.fillRect(0, canvas.height - GROUND_HEIGHT, canvas.width, GROUND_HEIGHT);
+                
+                const stripeWidth = 24;
+                ctx.fillStyle = '#cbb968';
+                
+                for (let i = 0; i < canvas.width / stripeWidth + 2; i++) {
+                    const x = this.x + i * stripeWidth;
+                    if (i % 2 === 0) {
+                        ctx.fillRect(x, canvas.height - GROUND_HEIGHT, stripeWidth, 12);
+                    }
+                }
+                
+                ctx.fillStyle = '#b5a55d';
+                ctx.fillRect(0, canvas.height - GROUND_HEIGHT + 12, canvas.width, 4);
+                
+                ctx.fillStyle = '#73bf2e';
+                for (let i = 0; i < canvas.width / 12 + 2; i++) {
+                    const x = this.x + i * 12;
+                    const grassHeight = 8 + Math.sin(i * 0.5) * 4;
+                    ctx.beginPath();
+                    ctx.moveTo(x, canvas.height - GROUND_HEIGHT + 16);
+                    ctx.lineTo(x + 6, canvas.height - GROUND_HEIGHT + 16 - grassHeight);
+                    ctx.lineTo(x + 12, canvas.height - GROUND_HEIGHT + 16);
+                    ctx.fill();
+                }
+            }
+        };
+
+        const bg = {
+            draw() {
+                const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height - GROUND_HEIGHT);
+                gradient.addColorStop(0, '#70c5ce');
+                gradient.addColorStop(1, '#fff');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, canvas.width, canvas.height - GROUND_HEIGHT);
+                
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.beginPath();
+                ctx.ellipse(200, 100, 30, 20, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                for (let i = 0; i < 5; i++) {
+                    const cloudX = (frames * 0.3 + i * 80) % (canvas.width + 100) - 50;
+                    const cloudY = 50 + i * 25;
+                    this.drawCloud(cloudX, cloudY);
+                }
+            },
+            
+            drawCloud(x, y) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.beginPath();
+                ctx.arc(x, y, 15, 0, Math.PI * 2);
+                ctx.arc(x + 12, y - 5, 12, 0, Math.PI * 2);
+                ctx.arc(x + 24, y, 14, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        };
+
+        function drawScore() {
+            ctx.fillStyle = '#fff';
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 3;
+            ctx.font = 'bold 40px Impact, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.strokeText(score, canvas.width / 2, 60);
+            ctx.fillText(score, canvas.width / 2, 60);
+        }
+
+        function resetGame() {
+            bird.reset();
+            pipes.reset();
+            score = 0;
+            frames = 0;
+            ground.x = 0;
+        }
+
+        function gameOver() {
+            gameState = 'over';
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('flappyBestScore', bestScore);
+            }
+            finalScoreEl.textContent = score;
+            bestScoreEl.textContent = bestScore;
+            gameOverScreen.classList.add('active');
+        }
+
+        function startGame() {
+            if (gameState === 'start') {
+                gameState = 'playing';
+                startScreen.classList.add('hidden');
+                bird.flap();
+            } else if (gameState === 'playing') {
+                bird.flap();
+            } else if (gameState === 'over') {
+                gameOverScreen.classList.remove('active');
+                resetGame();
+                gameState = 'playing';
+                bird.flap();
+            }
+        }
+
+        function update() {
+            if (gameState !== 'playing') return;
+            
+            bird.update();
+            pipes.update();
+            ground.update();
+            
+            if (bird.y + bird.height > canvas.height - GROUND_HEIGHT) {
+                gameOver();
+            }
+            
+            if (bird.y < 0) {
+                bird.y = 0;
+                bird.velocity = 0;
+            }
+            
+            if (pipes.checkCollision()) {
+                gameOver();
+            }
+            
+            frames++;
+        }
+
+        function draw() {
+            bg.draw();
+            pipes.draw();
+            ground.draw();
+            bird.draw();
+            
+            if (gameState === 'playing') {
+                drawScore();
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        canvas.addEventListener('click', startGame);
+        startScreen.addEventListener('click', startGame);
+        gameOverScreen.addEventListener('click', startGame);
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            startGame();
+        });
+        startScreen.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            startGame();
+        });
+        gameOverScreen.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            startGame();
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                startGame();
+            }
+        });
+
+        gameLoop();
+    </script>
+</body>
+</html>
